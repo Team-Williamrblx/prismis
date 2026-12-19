@@ -76,7 +76,15 @@ function contentSecurityPolicy() {
       return true;
     });
 
-  return `${parts.join(' ')};`;
+  const styleSources = [
+    "'self'",
+    "'unsafe-inline'",
+    'rsms.me',
+    ...ownHosts,
+    ...(env.CSP_EXTRA_DOMAINS || '').trim().split(/\s+/),
+  ].filter(Boolean);
+
+  return `${parts.join(' ')}; style-src ${[...new Set(styleSources)].join(' ')};`;
 }
 
 /**
