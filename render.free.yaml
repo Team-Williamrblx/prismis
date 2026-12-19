@@ -1,0 +1,103 @@
+services:
+  - type: keyvalue
+    name: readmin-redis-free
+    plan: free
+    region: oregon
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []
+
+  - type: web
+    name: readmin-panel-free
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    envVars:
+      - fromGroup: readmin-free-shared
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: readmin-redis-free
+          property: connectionString
+
+  - type: web
+    name: readmin-api-free
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install --include=dev && npm run fastify:build
+    startCommand: npm run fastify:start
+    healthCheckPath: /
+    envVars:
+      - fromGroup: readmin-free-shared
+      - key: APP_NAME
+        value: lambda
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: readmin-redis-free
+          property: connectionString
+
+envVarGroups:
+  - name: readmin-free-shared
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_PUBLIC_VERCEL_ENV
+        value: production
+      - key: SELF_HOSTED
+        value: "true"
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DATABASE
+        value: prismis
+      - key: NEXT_PUBLIC_PANEL_URL
+        sync: false
+      - key: NEXT_PUBLIC_API_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: CSP_EXTRA_DOMAINS
+        sync: false
+      - key: STORAGE_DRIVER
+        value: local
+      - key: STORAGE_LOCAL_PATH
+        value: /tmp/readmin-storage
+      - key: CRYPTO_KEY
+        sync: false
+      - key: JSON_WEB_TOKEN_SECRET
+        sync: false
+      - key: DISCORD_CLIENT_ID
+        sync: false
+      - key: NEXT_PUBLIC_DISCORD_CLIENT_ID
+        sync: false
+      - key: DISCORD_CLIENT_SECRET
+        sync: false
+      - key: DISCORD_PUBLIC_KEY
+        sync: false
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: ROBLOX_API_KEY
+        sync: false
+      - key: ROBLOX_CLIENT_ID
+        sync: false
+      - key: NEXT_PUBLIC_ROBLOX_CLIENT_ID
+        sync: false
+      - key: ROBLOX_CLIENT_SECRET
+        sync: false
+      - key: ROBLOX_COOKIE
+        sync: false
+      - key: ROBLOX_USER_ID
+        sync: false
+      - key: BLOXLINK_TOKEN
+        sync: false
+      - key: ROBLOX_SECRET
+        value: unused
+      - key: AWS_ACCESS_KEY_ID
+        value: unused
+      - key: AWS_SECRET_ACCESS_KEY
+        value: unused
+      - key: CONTIGUITY_SECRET
+        value: unused

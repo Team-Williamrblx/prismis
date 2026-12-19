@@ -3,8 +3,8 @@
 Staff management, activity tracking, ranking, sessions, and applications for Roblox groups.
 
 This document covers everything needed to stand up a ReAdmin instance from scratch: the external
-services you must provision, the credentials each one needs, and the deployment steps for
-DigitalOcean App Platform (the setup the hosted service runs on).
+services you must provision, the credentials each one needs, and deployment steps for Render,
+DigitalOcean App Platform, or a Linux VPS.
 
 > **Self-hosting note:** the hosted service at `readmin.app` is shutting down
 > (`READMIN_IS_SHUTTING_DOWN` in [Subscriptions.ts](src/services/constants/Subscriptions.ts#L19)).
@@ -185,8 +185,9 @@ collection. `STORAGE_DRIVER` picks where the bytes actually live — the two dri
 - **Back it up.** Unlike MongoDB this is not reproducible from anywhere else, and no managed service
   is replicating it for you.
 
-*`STORAGE_DRIVER=s3` — any S3-compatible bucket* (DO Spaces, Cloudflare R2, MinIO, S3). Create a
-bucket and an access key pair, then set:
+*`STORAGE_DRIVER=s3` — an S3-compatible bucket with object ACL support* (DO Spaces, MinIO, or
+AWS S3 with ACLs enabled). Cloudflare R2 does not currently support the ACL headers this driver
+sends. Create a bucket and an access key pair, then set:
 
 - `CDN_ENDPOINT` — regional endpoint, e.g. `https://nyc3.digitaloceanspaces.com`
 - `CDN_REIGON` — the region slug, e.g. `nyc3` (yes, the variable name is misspelled in code)
@@ -494,6 +495,61 @@ libraries Chromium needs; it is only honoured by apt-aware buildpacks. If image 
 runtime with a shared-library error, either switch that component to a Dockerfile that installs those
 packages, or leave image generation unused.
 
+### 5.6 Deploying to Render
+
+The repository includes a [`render.yaml`](render.yaml) Blueprint for the full, always-on panel, API,
+sync worker, and Render Key Value. The app uses MongoDB—not PostgreSQL—so use MongoDB Atlas for the
+database; Neon cannot replace it without a substantial database rewrite. Render's three services
+share an environment-variable group, and the panel/API build with the full environment available.
+
+1. Create a MongoDB Atlas database and a database user. Add the outbound IP ranges shown for your
+   Render services to Atlas Network Access, and copy the Atlas SRV connection string.
+2. Create an S3-compatible bucket (for example, DigitalOcean Spaces) and its access keys. Render's
+   services do not share persistent disks, so `STORAGE_DRIVER` is set to `s3`; do not switch it to
+   `local`.
+3. In Render, create a **Blueprint** from this repository and branch. Use the repository root as the
+   Blueprint path. Render creates the shared environment group and four services; the worker should
+   remain a single instance.
+4. When prompted for the `sync: false` variables, enter your Atlas URI, Roblox/Discord/Bloxlink
+   credentials, bucket settings, and self-hosted URLs. The default service domains are
+   `https://readmin-panel.onrender.com` and `https://readmin-api.onrender.com`; use the actual
+   domains Render assigns if those names are unavailable. Set:
+   - `NEXT_PUBLIC_PANEL_URL` and `NEXT_PUBLIC_API_URL` to those full HTTPS URLs.
+   - `CORS_ORIGINS` to the panel URL.
+   - `CSP_EXTRA_DOMAINS` to the panel and API hostnames, plus the CDN hostname if you use one
+     (space-separated, without `https://`).
+   - `NEXT_PUBLIC_DISCORD_CLIENT_ID` to `DISCORD_CLIENT_ID`, and
+     `NEXT_PUBLIC_ROBLOX_CLIENT_ID` to `ROBLOX_CLIENT_ID`.
+   - `CRYPTO_KEY` to exactly 32 characters (for example, `openssl rand -hex 16`) and
+     `JSON_WEB_TOKEN_SECRET` to a separate strong random value.
+5. Register the Roblox OAuth redirect URI as `https://<panel-host>/auth/roblox` and the Discord
+   callback URLs listed in §2.2. After changing any `NEXT_PUBLIC_*` URL, trigger a new deploy so
+   Next.js bakes the values into the panel build.
+6. Confirm the panel and API pass their health checks and the worker logs show its sync jobs starting
+   (§7).
+
+The full Blueprint uses Render's paid `starter` plans to keep the web services and worker running.
+Set all secrets in Render's environment group, not in `render.yaml` or source control. Optional
+Stripe and OpenSearch variables can remain unset.
+
+### 5.7 Free-tier Render prototype
+
+If you want to experiment at no hosting cost, use [`render.free.yaml`](render.free.yaml) as the
+Blueprint path instead of `render.yaml`. It creates free panel/API services and a free Render Key
+Value, but intentionally omits the sync worker. Scheduled syncs, ranking automation, and automatic
+Discord command registration therefore will not run. Free services can sleep, the Key Value is
+small/ephemeral, and uploads use Render's temporary local filesystem; do not use this as a
+production or durable deployment.
+
+Create the Blueprint from the repository and select `render.free.yaml` as its path. Complete the
+same Atlas and Roblox/Discord environment values from §5.6. Once Render assigns service domains,
+set the panel/API URLs, CORS origin, and CSP hostnames as described there, then redeploy. Add the
+Render API service's outbound IP ranges to Atlas Network Access.
+
+After deployment, add a Better Stack uptime monitor for `https://readmin-api-free.onrender.com/`.
+The API root returns HTTP 200. Its periodic requests may keep the free API service active, but this
+is not an uptime guarantee and does not provide the missing worker or persistent storage.
+
 ---
 
 ## 6. Hardcoded values you must change when self-hosting
@@ -616,8 +672,8 @@ Operational notes for anyone running an instance:
 - `CRYPTO_KEY` encrypts every stored OAuth token. Rotating it invalidates all of them, forcing every
   user and workspace to relink — plan the rotation, don't do it casually.
 - `JSON_WEB_TOKEN_SECRET` signs session JWTs; rotating it logs everyone out.
-- Mark every secret **encrypted** in App Platform (§5.2). Values set as plaintext are visible to
-  anyone with read access to the app.
+- Store secrets only in the hosting provider's secret environment settings, not in source control.
+  In App Platform, mark them **encrypted** (§5.2); in Render, use the protected environment group.
 
 ---
 
