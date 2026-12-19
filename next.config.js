@@ -49,42 +49,54 @@ function contentSecurityPolicy() {
     cspSource(env.NEXT_PUBLIC_PANEL_URL),
     cspSource(env.NEXT_PUBLIC_API_URL),
     cspSource(env.CDN_URL),
-  ];
-
-  const sources = [
-    "default-src 'self' 'unsafe-eval'",
+  ].filter(Boolean);
+  const extraHosts = (env.CSP_EXTRA_DOMAINS || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const externalSources = [
     'readmin.app s3.amazonaws.com/cdn.readmin.app/ cdn.readmin.app localhost:3001',
     '*.readmin.dev *.readmin.app localhost *.readmin.app',
     '*.roblox.com *.robloxlabs.com *.rbxcdn.com',
     '*.discordapp.com *.discord.com rsms.me *.posthog.com',
     '*.googletagmanager.com *.google-analytics.com *.gstatic.com *.googleapis.com *.google',
+  ].join(' ').split(/\s+/);
+
+  const unique = (sources) => [...new Set(sources.filter(Boolean))];
+
+  // Inline keywords in default-src do not authorize inline scripts or styles.
+  const defaultSources = unique([
+    "'self'",
+    "'unsafe-eval'",
+    ...externalSources,
     ...ownHosts,
-    (env.CSP_EXTRA_DOMAINS || '').trim(),
-    "'unsafe-inline' blob: data:",
-  ];
-
-  // Split on whitespace so CSP_EXTRA_DOMAINS' own entries dedupe against the
-  // derived ones — otherwise every host appears twice.
-  const seen = new Set();
-  const parts = sources
-    .filter(Boolean)
-    .join(' ')
-    .split(/\s+/)
-    .filter((part) => {
-      if (!part || seen.has(part)) return false;
-      seen.add(part);
-      return true;
-    });
-
-  const styleSources = [
+    ...extraHosts,
+    'blob:',
+    'data:',
+  ]);
+  const scriptSources = unique([
+    "'self'",
+    "'unsafe-eval'",
+    "'unsafe-inline'",
+    ...externalSources,
+    ...ownHosts,
+    ...extraHosts,
+    'blob:',
+    'data:',
+  ]);
+  const styleSources = unique([
     "'self'",
     "'unsafe-inline'",
     'rsms.me',
     ...ownHosts,
-    ...(env.CSP_EXTRA_DOMAINS || '').trim().split(/\s+/),
-  ].filter(Boolean);
+    ...extraHosts,
+  ]);
 
-  return `${parts.join(' ')}; style-src ${[...new Set(styleSources)].join(' ')};`;
+  return [
+    `default-src ${defaultSources.join(' ')}`,
+    `script-src ${scriptSources.join(' ')}`,
+    `style-src ${styleSources.join(' ')}`,
+  ].join('; ') + ';';
 }
 
 /**
